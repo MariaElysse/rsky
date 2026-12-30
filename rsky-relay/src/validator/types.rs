@@ -470,7 +470,11 @@ impl Node {
 
         if height < self.height {
             // TODO: handle case of this returning an empty node at top of tree, with wrong height
-            return self.remove_child(path, height);
+            let removed = self.remove_child(path, height)?;
+            if top && self.entries.is_empty() {
+                *self = Self { height: 0, dirty: true, ..Default::default() };
+            }
+            return Ok(removed);
         }
 
         // look at this level
@@ -508,6 +512,10 @@ impl Node {
         // check if top of node is now just a pointer
         if top {
             loop {
+                if self.entries.is_empty() {
+                    *self = Self { height: 0, dirty: true, ..Default::default() };
+                    break;
+                }
                 if self.entries.len() != 1 || !self.entries[0].is_child() {
                     break;
                 }
