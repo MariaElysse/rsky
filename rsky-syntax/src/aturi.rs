@@ -291,6 +291,9 @@ impl AtUri {
     }
 
     pub fn set_search(&mut self, v: String) -> Result<()> {
+        if !(v.starts_with('?') || v.starts_with('#') || v.starts_with('/')) {
+            bail!("ATURI search must start with \"?\", \"#\", or \"/\"");
+        }
         let dummy_url = format!("http://example.com{}", v);
         let url = Url::parse(&dummy_url)?;
         let query_pairs: Vec<(String, String)> = url
