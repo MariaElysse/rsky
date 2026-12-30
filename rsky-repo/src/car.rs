@@ -139,7 +139,8 @@ pub async fn car_to_blocks<R: AsyncRead + Send + Unpin>(
     let roots = car.header().roots().to_vec();
     let mut blocks = BlockMap::new();
     let mut stream = Box::pin(car.stream());
-    while let Some(Ok((cid, bytes))) = stream.next().await {
+    while let Some(item) = stream.next().await {
+        let (cid, bytes) = item?;
         blocks.set(cid, bytes);
     }
     Ok(CarToBlocksOutput { roots, blocks })
