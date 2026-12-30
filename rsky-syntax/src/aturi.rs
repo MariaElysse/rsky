@@ -139,6 +139,10 @@ pub struct AtUri {
     pub is_space: bool,
 }
 
+fn path_segments(pathname: &str) -> impl Iterator<Item = &str> {
+    pathname.strip_prefix('/').unwrap_or(pathname).split('/')
+}
+
 impl AtUri {
     /// Build an AtUri from pre-validated components without regex parsing.
     /// Use this when host and pathname are already known-good (e.g., from MST keys).
@@ -305,9 +309,8 @@ impl AtUri {
         if self.is_space {
             return self.space_segment(3, is_valid_nsid).unwrap_or_default();
         }
-        self.pathname
-            .split('/')
-            .nth(1)
+        path_segments(&self.pathname)
+            .next()
             .unwrap_or_default()
             .to_string()
     }
@@ -317,13 +320,9 @@ impl AtUri {
             ensure_valid_nsid(v.as_str())?;
             return self.set_space_record_segment(0, v);
         }
-        let mut parts: Vec<String> = self
-            .pathname
-            .split("/")
-            .collect::<Vec<&str>>()
-            .into_iter()
+        let mut parts: Vec<String> = path_segments(&self.pathname)
             .map(|p| p.to_string())
-            .collect::<Vec<String>>();
+            .collect();
         if !parts.is_empty() {
             parts[0] = v;
         } else {
@@ -339,9 +338,8 @@ impl AtUri {
                 .space_segment(4, |rkey| is_valid_record_key(rkey))
                 .unwrap_or_default();
         }
-        self.pathname
-            .split('/')
-            .nth(2)
+        path_segments(&self.pathname)
+            .nth(1)
             .unwrap_or_default()
             .to_string()
     }
@@ -351,13 +349,9 @@ impl AtUri {
             ensure_valid_record_key(v.as_str())?;
             return self.set_space_record_segment(1, v);
         }
-        let mut parts: Vec<String> = self
-            .pathname
-            .split("/")
-            .collect::<Vec<&str>>()
-            .into_iter()
+        let mut parts: Vec<String> = path_segments(&self.pathname)
             .map(|p| p.to_string())
-            .collect::<Vec<String>>();
+            .collect();
         if parts.len() > 1 {
             parts[1] = v;
         } else if !parts.is_empty() {
