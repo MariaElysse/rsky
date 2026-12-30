@@ -71,6 +71,23 @@ pub fn is_valid_datetime<S: Into<String>>(dt_str: S) -> bool {
     ensure_valid_datetime(dt_str).is_ok()
 }
 
+fn normalize_fraction_to_millis(dt_str: &str) -> String {
+    let Some(dot) = dt_str.find('.') else {
+        return dt_str.to_string();
+    };
+    let rest = &dt_str[dot + 1..];
+    let digit_count = rest.bytes().take_while(|b| b.is_ascii_digit()).count();
+    if digit_count == 0 {
+        return dt_str.to_string();
+    }
+    format!(
+        "{}.{:0<3}{}",
+        &dt_str[..dot],
+        &rest[..digit_count.min(3)],
+        &rest[digit_count..]
+    )
+}
+
 /* Takes a flexible datetime string and normalizes representation.
  *
  * This function will work with any valid atproto datetime (eg, anything which is_valid_datetime() is true for).
@@ -97,7 +114,10 @@ pub fn normalize_datetime<S: Into<String>>(dt_str: S) -> Result<String, InvalidD
     }
 
     // Special case for timestamps with milliseconds but no timezone
-    if let Ok(naive_dt) = NaiveDateTime::parse_from_str(&dt_str, "%Y-%m-%dT%H:%M:%S%.3f") {
+    if let Ok(naive_dt) = NaiveDateTime::parse_from_str(
+        &normalize_fraction_to_millis(&dt_str),
+        "%Y-%m-%dT%H:%M:%S%.3f",
+    ) {
         let utc_dt = DateTime::<Utc>::from_naive_utc_and_offset(naive_dt, Utc);
         let formatted = utc_dt.format("%Y-%m-%dT%H:%M:%S%.3fZ").to_string();
         if is_valid_datetime(&formatted) {
