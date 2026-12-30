@@ -120,6 +120,7 @@ pub fn blocks_to_car_stream(
     blocks: BlockMap,
 ) -> impl Stream<Item = Result<Vec<u8>>> + Send + 'static {
     write_car_stream(root, move |mut writer| async move {
+        writer.write_header().await?;
         for entry in blocks.into_iter() {
             writer.write(entry.cid, entry.bytes).await?;
         }
