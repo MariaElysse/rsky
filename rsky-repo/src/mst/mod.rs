@@ -564,11 +564,12 @@ impl MST {
 
     /// We never mutate an MST, we just return a new MST with updated values
     pub async fn new_tree(&mut self, entries: Vec<NodeEntry>) -> Result<Self> {
+        let layer = if entries.is_empty() { None } else { self.layer };
         let mut mst = MST::new(
             self.storage.clone(),
             *self.pointer.read().await,
             Some(entries),
-            self.layer,
+            layer,
         );
         mst.outdated_pointer = Arc::new(RwLock::new(true));
         Ok(mst)
