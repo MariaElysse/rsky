@@ -26,7 +26,7 @@ lazy_static! {
     static ref VALID_PATH_CHARS: Regex = Regex::new(r"^[a-zA-Z0-9._~:@!$&'()*+,;=%/-]*$").unwrap();
 
     // Fragment validation - fixed pattern
-    static ref VALID_FRAGMENT_CHARS: Regex = Regex::new(r"^/[a-zA-Z0-9._~:@!$&'()*+,;=\[\]/\\-]*$").unwrap();
+    static ref VALID_FRAGMENT_CHARS: Regex = Regex::new(r"^/[a-zA-Z0-9._~:@!$&'()*+,;=%\[\]/\\-]*$").unwrap();
 
     static ref INVALID_CHAR_REGEX: Regex =
         Regex::new(r"[^a-zA-Z0-9._~:@!$&'()*+,;=%/\\\[\]#?-]").unwrap();
@@ -145,24 +145,8 @@ pub fn ensure_valid_at_uri<S: Into<String>>(uri: S) -> Result<AtUri, AtUriValida
         ));
     }
 
-    if uri_parts.len() >= 2 && fragment_part.is_empty() {
-        return Err(AtUriValidationError(
-            "ATURI fragment must be non-empty and start with slash".into(),
-        ));
-    }
-
-    if !fragment_part.is_empty() {
-        if fragment_part.is_empty() || !fragment_part.starts_with("/") {
-            return Err(AtUriValidationError(
-                "ATURI fragment must be non-empty and start with slash".into(),
-            ));
-        }
-        // NOTE: enforcing *some* checks here for sanity. Eg, at least no whitespace
-        if !VALID_FRAGMENT_CHARS.is_match(&fragment_part) {
-            return Err(AtUriValidationError(
-                "Disallowed characters in ATURI fragment (ASCII)".into(),
-            ));
-        }
+    if uri_parts.len() >= 2 {
+        ensure_valid_fragment(&fragment_part)?;
     }
 
     match uri.try_into() {
@@ -210,6 +194,10 @@ pub fn ensure_valid_at_uri_regex<S: Into<String>>(uri: S) -> Result<(), AtUriVal
         if let Err(e) = ensure_valid_record_key(rkey.as_str()) {
             return Err(AtUriValidationError(e.to_string()));
         }
+    }
+
+    if let Some(fragment) = captures.name("fragment") {
+        ensure_valid_fragment(fragment.as_str())?;
     }
 
     Ok(())
@@ -284,6 +272,20 @@ impl AtUriParts {
 
 fn invalid<T>(message: impl Into<String>) -> Result<T, AtUriValidationError> {
     Err(AtUriValidationError(message.into()))
+}
+
+fn ensure_valid_fragment(fragment: &str) -> Result<(), AtUriValidationError> {
+    if fragment.is_empty() || !fragment.starts_with("/") {
+        return invalid("ATURI fragment must be non-empty and start with slash");
+    }
+    // NOTE: enforcing *some* checks here for sanity. Eg, at least no whitespace
+    if !VALID_FRAGMENT_CHARS.is_match(fragment) {
+        return invalid("Disallowed characters in ATURI fragment (ASCII)");
+    }
+    if percent_decode(fragment).is_none() {
+        return invalid("ATURI fragment has invalid percent-encoding");
+    }
+    Ok(())
 }
 
 fn group(captures: &regex::Captures, name: &str) -> Option<String> {
