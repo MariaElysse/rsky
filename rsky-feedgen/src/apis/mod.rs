@@ -4,7 +4,7 @@ use crate::models::Lexicon::{AppBskyFeedFollow, AppBskyFeedLike, AppBskyFeedPost
 use crate::models::*;
 use crate::{FeedGenConfig, ReadReplicaConn, WriteDbConn};
 use chrono::offset::Utc as UtcOffset;
-use chrono::{DateTime, NaiveDateTime, Utc};
+use chrono::{DateTime, Utc};
 use diesel::dsl::sql;
 use diesel::pg::Pg;
 use diesel::prelude::*;
@@ -23,6 +23,36 @@ use rsky_lexicon::app::bsky::embed::{Embeds, MediaUnion};
 use rsky_lexicon::app::bsky::feed::PostLabels;
 use std::collections::HashSet;
 use std::time::{Duration, SystemTime};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FeedCursorColumn {
+    CreatedAt,
+    IndexedAt,
+}
+
+pub fn encode_feed_cursor(post: &Post, column: FeedCursorColumn) -> String {
+    let ts = match column {
+        FeedCursorColumn::CreatedAt => post.created_at.timestamp_millis(),
+        FeedCursorColumn::IndexedAt => post.indexed_at.timestamp_millis(),
+    };
+    format!("{ts}::{}", post.cid)
+}
+
+pub fn decode_feed_cursor(cursor: &str) -> Result<Option<(DateTime<Utc>, String)>, ()> {
+    let v: Vec<String> = cursor.split("::").take(2).map(String::from).collect();
+    if let [ts_c, cid_c] = &v[..] {
+        if let Ok(timestamp) = ts_c.parse::<i64>() {
+            match DateTime::<Utc>::from_timestamp_millis(timestamp) {
+                Some(datetime) => Ok(Some((datetime, cid_c.to_string()))),
+                None => Err(()),
+            }
+        } else {
+            Ok(None)
+        }
+    } else {
+        Err(())
+    }
+}
 
 #[allow(deprecated)]
 pub async fn get_posts_by_membership(
@@ -65,30 +95,22 @@ pub async fn get_posts_by_membership(
             }
 
             if let Some(cursor_str) = params_cursor {
-                let v = cursor_str
-                    .split("::")
-                    .take(2)
-                    .map(String::from)
-                    .collect::<Vec<_>>();
-                if let [created_at_c, cid_c] = &v[..] {
-                    if let Ok(timestamp) = created_at_c.parse::<i64>() {
-                        let nanoseconds = 230 * 1000000;
-                        let datetime = DateTime::<Utc>::from_utc(
-                            NaiveDateTime::from_timestamp(timestamp / 1000, nanoseconds),
-                            Utc,
-                        );
+                match decode_feed_cursor(&cursor_str) {
+                    Ok(Some((datetime, cid_c))) => {
                         query = query.filter(
                             PostSchema::createdAt.lt(datetime).or(PostSchema::createdAt
                                 .eq(datetime)
-                                .and(PostSchema::cid.lt(cid_c.to_owned()))),
+                                .and(PostSchema::cid.lt(cid_c))),
                         );
                     }
-                } else {
-                    let validation_error = ValidationErrorMessageResponse {
-                        code: Some(ErrorCode::ValidationError),
-                        message: Some("malformed cursor".into()),
-                    };
-                    return Err(validation_error);
+                    Ok(None) => {}
+                    Err(()) => {
+                        let validation_error = ValidationErrorMessageResponse {
+                            code: Some(ErrorCode::ValidationError),
+                            message: Some("malformed cursor".into()),
+                        };
+                        return Err(validation_error);
+                    }
                 }
             }
             if only_posts {
@@ -120,8 +142,7 @@ pub async fn get_posts_by_membership(
             let mut cursor: Option<String> = None;
 
             if let Some(last_post) = results.last() {
-                let timestamp_millis = last_post.indexed_at.timestamp_millis();
-                cursor = Some(format!("{}::{}", timestamp_millis, last_post.cid));
+                cursor = Some(encode_feed_cursor(last_post, FeedCursorColumn::CreatedAt));
             }
 
             results
@@ -196,8 +217,7 @@ fn parse_trending_cursor(
     {
         return Err(malformed_cursor());
     }
-    let indexed_at =
-        DateTime::<Utc>::from_timestamp(millis / 1000, 230_000_000).ok_or_else(malformed_cursor)?;
+    let indexed_at = DateTime::<Utc>::from_timestamp_millis(millis).ok_or_else(malformed_cursor)?;
     Ok(Some(TrendingCursor {
         indexed_at: indexed_at.format("%Y-%m-%d %H:%M:%S%.3f").to_string(),
         cid: cid.to_string(),
@@ -436,30 +456,22 @@ pub async fn get_all_posts(
             }
 
             if let Some(cursor_str) = params_cursor {
-                let v = cursor_str
-                    .split("::")
-                    .take(2)
-                    .map(String::from)
-                    .collect::<Vec<_>>();
-                if let [created_at_c, cid_c] = &v[..] {
-                    if let Ok(timestamp) = created_at_c.parse::<i64>() {
-                        let nanoseconds = 230 * 1000000;
-                        let datetime = DateTime::<Utc>::from_utc(
-                            NaiveDateTime::from_timestamp(timestamp / 1000, nanoseconds),
-                            Utc,
-                        );
+                match decode_feed_cursor(&cursor_str) {
+                    Ok(Some((datetime, cid_c))) => {
                         query = query.filter(
                             PostSchema::createdAt.lt(datetime).or(PostSchema::createdAt
                                 .eq(datetime)
-                                .and(PostSchema::cid.lt(cid_c.to_owned()))),
+                                .and(PostSchema::cid.lt(cid_c))),
                         );
                     }
-                } else {
-                    let validation_error = ValidationErrorMessageResponse {
-                        code: Some(ErrorCode::ValidationError),
-                        message: Some("malformed cursor".into()),
-                    };
-                    return Err(validation_error);
+                    Ok(None) => {}
+                    Err(()) => {
+                        let validation_error = ValidationErrorMessageResponse {
+                            code: Some(ErrorCode::ValidationError),
+                            message: Some("malformed cursor".into()),
+                        };
+                        return Err(validation_error);
+                    }
                 }
             }
 
@@ -475,8 +487,7 @@ pub async fn get_all_posts(
 
             // Set the cursor
             if let Some(last_post) = results.last() {
-                let timestamp_millis = last_post.indexed_at.timestamp_millis();
-                cursor = Some(format!("{}::{}", timestamp_millis, last_post.cid));
+                cursor = Some(encode_feed_cursor(last_post, FeedCursorColumn::CreatedAt));
             }
 
             for result in results {
